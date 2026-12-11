@@ -1,4 +1,4 @@
-# py-MultiPack 1.0
+# py-MultiPack 1.0.1
 
 <p align="center"><b>Programmi portatili per Windows 10/11 a 64 bit</b><br>
 <i>Portable programs for 64-bit Windows 10/11</i></p>

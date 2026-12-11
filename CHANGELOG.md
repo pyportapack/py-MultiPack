@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 (non ancora rilasciata)
+## 1.0.1 (2026-12-11)
 
 - Icone, codice colori dei progetti: la chiavetta azzurra originale si chiama
   `azzurro_py-PortaPack` (prima `originale`). L'icona predefinita resta `blu_S`,
