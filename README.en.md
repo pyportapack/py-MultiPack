@@ -1,0 +1,117 @@
+# py-MultiPack 1.0
+
+<p align="center"><b>Programmi portatili per Windows 10/11 a 64 bit</b><br>
+<i>Portable programs for 64-bit Windows 10/11</i></p>
+
+<table align="center">
+  <tr>
+    <td align="center" valign="top" width="25%"><a href="https://github.com/pyportapack/py-PortaPack"><img src="https://raw.githubusercontent.com/pyportapack/py-Launch/main/icon/default.svg" width="80" alt="py-PortaPack"><br><b>py-PortaPack</b></a><br>la suite portabile e il suo menu, clone Python del menu di winPenPack<br><i>the portable suite and its menu, a Python clone of the winPenPack menu</i></td>
+    <td align="center" valign="top" width="25%"><a href="https://github.com/pyportapack/py-Launch"><img src="https://raw.githubusercontent.com/pyportapack/py-Launch/main/alternative-icons/verde_O.svg" width="80" alt="py-Launch"><br><b>py-Launch</b></a><br>il launcher che rende portatile un programma<br><i>the launcher that makes a program portable</i></td>
+    <td align="center" valign="top" width="25%"><a href="https://github.com/pyportapack/py-Software"><img src="https://raw.githubusercontent.com/pyportapack/py-Launch/main/alternative-icons/arancio_B.svg" width="80" alt="py-Software"><br><b>py-Software</b></a><br>i progetti dei launcher, uno per programma<br><i>launcher projects, one per program</i></td>
+    <td align="center" valign="top" width="25%"><a href="https://sourceforge.net/projects/py-penpack/files/"><img src="https://raw.githubusercontent.com/pyportapack/py-Launch/main/alternative-icons/rosso_R.svg" width="80" alt="Download"><br><b>Download</b></a><br>i pacchetti pronti su SourceForge<br><i>ready-made packages on SourceForge</i></td>
+  </tr>
+</table>
+
+Ogni programma si avvia da una sua cartella, anche su una chiavetta USB, e tiene
+lì impostazioni, profilo e dati, senza installazione. I launcher `py-<Nome>.exe`
+sono compilati con py-Launch, clone Python di X-Launcher 1.5.4;
+py-PortaPack Menu, clone Python del menu di winPenPack, li raccoglie e li avvia.
+
+*Each program starts from its own folder, even on a USB stick, and keeps its
+settings, profile and data there, without installation. The `py-<Name>.exe`
+launchers are built with py-Launch, a Python clone of X-Launcher 1.5.4;
+py-PortaPack Menu, a Python clone of the winPenPack menu, gathers and starts
+them.*
+
+> py-Launch e py-PortaPack sono cloni Python indipendenti di X-Launcher e del
+> menu di winPenPack (winPenPack Net Menu), basati sul lavoro del progetto
+> [winPenPack](http://www.winpenpack.com/) (Danilo Leggieri, Gabriele
+> Tittonel, Roberto Bragaglia e winPenPack Development Team). Non sono prodotti
+> ufficiali di winPenPack. Codice scritto con l'assistenza di un'IA (Claude) e
+> verificato con test automatici.
+>
+> *py-Launch and py-PortaPack are independent Python clones of X-Launcher and
+> of the winPenPack menu (winPenPack Net Menu), based on the work of the
+> winPenPack project. They are not official winPenPack products. Code written
+> with the help of an AI (Claude) and checked with automated tests.*
+
+---
+
+**py-MultiPack** — *Multi-instance launcher for py-PortaPack suites, with
+optional virtual drives.* Starts together several py-PortaPack or winPenPack
+portable suites kept in one-letter subfolders of a base folder, with or without
+virtual drives. · [Versione italiana](README.md)
+
+## What it is
+
+If you keep several portable suites side by side, for example
+`C:\X-Software\A\`, `B\`, `D\`, `O\`, `py-MultiPack.exe` in the base folder
+starts them all with a double click. With virtual drives each folder becomes a
+drive (`A` → `A:\`) and the menu starts from there, as if each suite were on its
+own USB stick.
+
+It is a Python rewrite of a personal batch script: winPenPack had no such
+program.
+
+## How suites are found
+
+Every **one-letter** subfolder of the base folder is a candidate. Inside each one
+it looks, in this order, for:
+
+| Structure | Data folder | Menu started |
+|---|---|---|
+| py-PortaPack | `<letter>\py-PortaPack\` | `py-PortaPack.exe` |
+| winPenPack | `<letter>\winPenPack\` | `winPenPackNet.exe` |
+
+A folder with both structures uses py-PortaPack; if its menu is missing it tries
+winPenPack. Folders without a structure are skipped.
+
+## Configuration
+
+On first start it creates `py-MultiPack.ini` next to the exe:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `BaseFolder` | empty | folder with the one-letter subfolders; empty = the exe's folder |
+| `Instances` | empty | letters to start, in order (`A B D O`); empty = all found |
+| `Exclude` | empty | letters never to start (`T`) |
+| `UseSubst` | `false` | `true` = virtual drives (subst) |
+| `ShowSummary` | `false` | summary at the end; errors and "nothing started" are always shown |
+| `PyPortaPackExe` | `py-PortaPack.exe` | py-PortaPack menu exe, alternatives separated by `;` |
+| `WinPenPackExe` | `winPenPackNet.exe` | winPenPack menu exe |
+
+Virtual drives stay active after it exits, as with `subst`. A letter that is
+already a real drive is left alone: that suite starts from its folder. Drives
+created by a program run as administrator are not seen by normal programs, and
+vice versa (as with `subst`).
+
+## Command line
+
+| Option | Effect |
+|---|---|
+| `--subst` / `--no-subst` | force the mode, ignoring `UseSubst` |
+| `--list` | show what would be started, without starting it |
+| `--summary` | show the summary at the end |
+| `--remove` | remove the virtual drives pointing into the base folder and exit |
+| `--version` | version |
+
+## Build
+
+Requires Windows 10/11 and 64-bit Python 3.14:
+
+```
+build.bat                  dist\py-MultiPack.exe with the blu_S icon
+build.bat verde_O          with alternative-icons\verde_O.ico
+```
+
+`build.bat` creates a virtual environment, runs the tests
+(`python -m unittest discover -s tests`) and builds with PyInstaller a single
+exe containing only bytecode.
+
+The GitHub release is created from Actions → Release → Run workflow: it builds,
+runs the tests and attaches `py-MultiPack_<version>.zip` with the exe, the
+default INI, ReadMe and sources.
+
+## Licence
+
+GNU General Public License v3 or later (see `LICENSE`).
