@@ -1,0 +1,356 @@
+# -*- coding: utf-8 -*-
+# ------------------------------------------------------------------------------
+#
+#        py-MultiPack 1.0 - Multi-instance launcher for py-PortaPack suites
+#
+# ------------------------------------------------------------------------------
+#
+#  Avvia insieme piu' suite portatili che stanno in sottocartelle di una sola
+#  lettera di una cartella base (per esempio C:\X-Software\A, B, D, O), con o
+#  senza unita' virtuali (subst): la cartella A diventa l'unita' A:\.
+#
+#  Riconosce sia la struttura py-PortaPack sia quella winPenPack:
+#    <lettera>\py-PortaPack\  +  menu py-PortaPack     (prioritaria)
+#    <lettera>\winPenPack\    +  winPenPackNet.exe
+#
+#  Nato come rifacimento in Python di uno script batch personale
+#  (winPenPack(s)_launcher_DS.cmd); non deriva da winPenPack.
+#
+#  Il programma e' distribuito "bytecoded": build.bat lo compila con
+#  PyInstaller in un unico .exe che contiene solo bytecode Python (.pyc).
+#
+#  Progetto ...... py-MultiPack (https://github.com/pyportapack/py-MultiPack)
+#  Suite ......... py-PortaPack (https://pyportapack.github.io/)
+#  Licenza ....... GNU General Public License v3 o successiva
+#
+# ------------------------------------------------------------------------------
+
+from __future__ import annotations
+
+import argparse
+import configparser
+import ctypes
+import os
+import string
+import sys
+from dataclasses import dataclass, field
+
+PY_MULTIPACK_VERSION = '1.0'
+APP_NAME = 'py-MultiPack'
+
+# Strutture riconosciute, in ordine di priorita': cartella dati della suite e
+# chiave dell'INI con gli exe del menu da cercare nella cartella della lettera.
+STRUCTURES = (
+    ('py-PortaPack', 'PyPortaPackExe'),
+    ('winPenPack', 'WinPenPackExe'),
+)
+
+DEFAULT_INI = """\
+; py-MultiPack - avvio di piu' suite py-PortaPack / winPenPack
+; https://github.com/pyportapack/py-MultiPack
+
+[MultiPack]
+; Cartella che contiene le sottocartelle di una lettera (A, B, D, ...).
+; Vuota = la cartella di py-MultiPack.exe; un percorso relativo parte da li'.
+BaseFolder=
+
+; Lettere da avviare, nell'ordine (es. "A B D O"). Vuota = tutte le
+; sottocartelle di una lettera che contengono una suite py-PortaPack o
+; winPenPack, in ordine alfabetico.
+Instances=
+
+; Lettere da non avviare mai (es. "T").
+Exclude=
+
+; true: ogni cartella diventa un'unita' virtuale (subst), es. A -> A:\\, e il
+; menu parte da li'. Le unita' restano attive anche dopo la chiusura.
+; false: il menu parte direttamente dalla cartella.
+UseSubst=false
+
+; true: alla fine mostra il riepilogo. Gli errori, e il caso in cui non parte
+; niente, vengono mostrati sempre.
+ShowSummary=false
+
+; Exe del menu da cercare in ogni cartella, in ordine (separati da ";").
+PyPortaPackExe=py-PortaPack.exe
+WinPenPackExe=winPenPackNet.exe
+"""
+
+TRUE_VALUES = ('1', 'true', 'yes', 'si', 'on')
+
+
+# ------------------------------------------------------------------------------
+#  Configurazione
+# ------------------------------------------------------------------------------
+
+@dataclass
+class Config:
+    base_folder: str
+    instances: list[str] = field(default_factory=list)
+    exclude: list[str] = field(default_factory=list)
+    use_subst: bool = False
+    show_summary: bool = False
+    exes: dict[str, list[str]] = field(default_factory=dict)
+
+
+def letters(value: str) -> list[str]:
+    """'A B,d;O' -> ['A', 'B', 'D', 'O'] (senza doppioni, ordine mantenuto)."""
+    out = []
+    for tok in value.replace(',', ' ').replace(';', ' ').split():
+        tok = tok.strip().rstrip(':\\').upper()
+        if tok and tok not in out:
+            out.append(tok)
+    return out
+
+
+def exe_list(value: str) -> list[str]:
+    return [x.strip() for x in value.split(';') if x.strip()]
+
+
+def program_dir() -> str:
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+def ini_path(prog_dir: str) -> str:
+    name = os.path.splitext(os.path.basename(sys.executable if getattr(sys, 'frozen', False) else APP_NAME))[0]
+    return os.path.join(prog_dir, name + '.ini')
+
+
+def load_config(path: str, prog_dir: str) -> Config:
+    """Legge l'INI; se manca lo crea con i valori predefiniti."""
+    if not os.path.isfile(path):
+        try:
+            with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
+                f.write(DEFAULT_INI)
+        except OSError:
+            pass
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.optionxform = str
+    cp.read_string(DEFAULT_INI)
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8-sig') as f:
+            cp.read_file(f)
+    s = cp['MultiPack']
+    base = s.get('BaseFolder', '').strip().strip('"')
+    base = os.path.normpath(os.path.join(prog_dir, os.path.expandvars(base))) if base else prog_dir
+    return Config(
+        base_folder=base,
+        instances=letters(s.get('Instances', '')),
+        exclude=letters(s.get('Exclude', '')),
+        use_subst=s.get('UseSubst', 'false').strip().lower() in TRUE_VALUES,
+        show_summary=s.get('ShowSummary', 'false').strip().lower() in TRUE_VALUES,
+        exes={d: exe_list(s.get(k, '')) for d, k in STRUCTURES},
+    )
+
+
+# ------------------------------------------------------------------------------
+#  Rilevamento delle suite
+# ------------------------------------------------------------------------------
+
+@dataclass
+class Suite:
+    letter: str
+    folder: str
+    kind: str | None = None     # 'py-PortaPack' / 'winPenPack' / None
+    exe: str | None = None      # nome dell'exe del menu (relativo alla cartella)
+    note: str = ''
+
+
+def detect(folder: str, exes: dict[str, list[str]]) -> tuple[str | None, str | None, str]:
+    """Struttura e exe del menu nella cartella di una lettera.
+    py-PortaPack ha la priorita' su winPenPack; una struttura senza il suo exe
+    lascia provare la successiva."""
+    found = []
+    for data_dir, _key in STRUCTURES:
+        if not os.path.isdir(os.path.join(folder, data_dir)):
+            continue
+        found.append(data_dir)
+        for exe in exes.get(data_dir, []):
+            if os.path.isfile(os.path.join(folder, exe)):
+                return data_dir, exe, ''
+    if found:
+        return None, None, 'struttura %s senza il suo menu (%s)' % (
+            ' e '.join(found), '; '.join(e for d in found for e in exes.get(d, [])))
+    return None, None, 'nessuna struttura py-PortaPack o winPenPack'
+
+
+def find_suites(cfg: Config) -> list[Suite]:
+    """Le cartelle di una lettera da considerare, con l'esito del rilevamento."""
+    try:
+        names = {n.upper(): n for n in os.listdir(cfg.base_folder)
+                 if len(n) == 1 and n.upper() in string.ascii_uppercase
+                 and os.path.isdir(os.path.join(cfg.base_folder, n))}
+    except OSError:
+        names = {}
+    if cfg.instances:
+        order = cfg.instances
+    else:
+        order = sorted(names)
+    out = []
+    for letter in order:
+        if letter in cfg.exclude:
+            continue
+        if len(letter) != 1 or letter not in string.ascii_uppercase:
+            out.append(Suite(letter, os.path.join(cfg.base_folder, letter), note='non e\' una lettera'))
+            continue
+        if letter not in names:
+            out.append(Suite(letter, os.path.join(cfg.base_folder, letter), note='cartella non trovata'))
+            continue
+        folder = os.path.join(cfg.base_folder, names[letter])
+        kind, exe, note = detect(folder, cfg.exes)
+        out.append(Suite(letter, folder, kind, exe, note))
+    return out
+
+
+# ------------------------------------------------------------------------------
+#  Unita' virtuali (come subst, con DefineDosDevice)
+# ------------------------------------------------------------------------------
+
+DDD_REMOVE_DEFINITION = 0x2
+
+
+class DosDevices:
+    """Accesso alle unita' di Windows; sostituibile nei test."""
+
+    def __init__(self):
+        self.k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+
+    def query(self, letter: str) -> str | None:
+        """Destinazione di 'A:' (es. '\\??\\C:\\X-Software\\A' per un subst,
+        '\\Device\\HarddiskVolume3' per un disco), None se non esiste."""
+        buf = ctypes.create_unicode_buffer(1024)
+        n = self.k32.QueryDosDeviceW(letter + ':', buf, len(buf))
+        return buf.value if n else None
+
+    def define(self, letter: str, target: str) -> bool:
+        return bool(self.k32.DefineDosDeviceW(0, letter + ':', target))
+
+    def remove(self, letter: str) -> bool:
+        return bool(self.k32.DefineDosDeviceW(DDD_REMOVE_DEFINITION, letter + ':', None))
+
+
+def subst_target(device: str | None) -> str | None:
+    """Cartella di un'unita' subst ('\\??\\C:\\X' -> 'C:\\X'), None se non e' subst."""
+    if device and device.startswith('\\??\\'):
+        return device[4:]
+    return None
+
+
+def same_path(a: str, b: str) -> bool:
+    return os.path.normcase(os.path.normpath(a)) == os.path.normcase(os.path.normpath(b))
+
+
+def map_drive(dev: DosDevices, letter: str, folder: str) -> tuple[bool, str]:
+    """Collega letter: a folder. Un subst precedente della stessa lettera viene
+    tolto (come 'subst X: /d' nello script originale); un disco vero no."""
+    current = dev.query(letter)
+    if current is not None:
+        target = subst_target(current)
+        if target is None:
+            return False, 'l\'unita\' %s: esiste gia\' (non e\' un subst)' % letter
+        if same_path(target, folder):
+            return True, 'gia\' collegata'
+        while subst_target(dev.query(letter)) is not None:
+            if not dev.remove(letter):
+                return False, 'impossibile togliere il subst precedente di %s:' % letter
+    if not dev.define(letter, folder):
+        return False, 'impossibile creare l\'unita\' %s:' % letter
+    return True, 'collegata'
+
+
+def unmap_drives(dev: DosDevices, cfg: Config) -> list[str]:
+    """Toglie le unita' subst delle lettere che puntano dentro la cartella base."""
+    out = []
+    for letter in string.ascii_uppercase:
+        target = subst_target(dev.query(letter))
+        if target and same_path(os.path.dirname(target.rstrip('\\')), cfg.base_folder):
+            while subst_target(dev.query(letter)) is not None and dev.remove(letter):
+                pass
+            out.append('%s: tolta (%s)' % (letter, target))
+    return out
+
+
+# ------------------------------------------------------------------------------
+#  Avvio
+# ------------------------------------------------------------------------------
+
+def start_program(path: str, cwd: str) -> None:
+    os.startfile(path, cwd=cwd)
+
+
+def run(cfg: Config, dev: DosDevices | None = None, start=start_program) -> tuple[int, list[str], bool]:
+    """Avvia le suite. Restituisce (quante avviate, righe del riepilogo, errori)."""
+    lines, errors, launched = [], False, 0
+    if not os.path.isdir(cfg.base_folder):
+        return 0, ['Cartella base non trovata: %s' % cfg.base_folder], True
+    lines.append('Cartella base: %s' % cfg.base_folder)
+    lines.append('Modalita\': %s' % ('con unita\' virtuali (subst)' if cfg.use_subst else 'cartelle dirette'))
+    for s in find_suites(cfg):
+        if not s.exe:
+            lines.append('[SALTATA] %s: %s' % (s.letter, s.note))
+            continue
+        folder, how = s.folder, ''
+        if cfg.use_subst:
+            ok, msg = map_drive(dev, s.letter, s.folder)
+            if ok:
+                folder, how = s.letter + ':\\', ' da %s:\\ (%s)' % (s.letter, msg)
+            else:
+                errors = True
+                how = ' dalla cartella (%s)' % msg
+        try:
+            start(os.path.join(folder, s.exe), folder)
+        except OSError as e:
+            errors = True
+            lines.append('[ERRORE] %s: %s non avviato (%s)' % (s.letter, s.exe, e.strerror or e))
+            continue
+        launched += 1
+        lines.append('[OK] %s: %s, %s%s' % (s.letter, s.kind, s.exe, how))
+    lines.append('Avviate %d suite.' % launched)
+    return launched, lines, errors
+
+
+def message_box(text: str, error: bool = False) -> None:
+    flags = 0x10 if error else 0x40  # MB_ICONERROR / MB_ICONINFORMATION
+    try:
+        ctypes.windll.user32.MessageBoxW(None, text, '%s %s' % (APP_NAME, PY_MULTIPACK_VERSION), flags)
+    except (AttributeError, OSError):
+        print(text)
+
+
+def parse(argv):
+    p = argparse.ArgumentParser(prog=APP_NAME, description='Avvia le suite py-PortaPack / winPenPack '
+                                'nelle sottocartelle di una lettera.')
+    m = p.add_mutually_exclusive_group()
+    m.add_argument('--subst', dest='subst', action='store_true', default=None, help='usa le unita\' virtuali')
+    m.add_argument('--no-subst', dest='subst', action='store_false', help='parte dalle cartelle')
+    p.add_argument('--remove', action='store_true', help='toglie le unita\' virtuali della cartella base ed esce')
+    p.add_argument('--list', action='store_true', help='mostra cosa verrebbe avviato, senza avviare')
+    p.add_argument('--summary', action='store_true', help='mostra il riepilogo alla fine')
+    p.add_argument('--version', action='version', version='%s %s' % (APP_NAME, PY_MULTIPACK_VERSION))
+    return p.parse_args(argv)
+
+
+def main(argv=None) -> int:
+    args = parse(sys.argv[1:] if argv is None else argv)
+    prog = program_dir()
+    cfg = load_config(ini_path(prog), prog)
+    if args.subst is not None:
+        cfg.use_subst = args.subst
+    if args.remove:
+        removed = unmap_drives(DosDevices(), cfg)
+        message_box('\n'.join(removed) if removed else 'Nessuna unita\' virtuale da togliere.')
+        return 0
+    if args.list:
+        rows = ['%s: %s' % (s.letter, ('%s, %s' % (s.kind, s.exe)) if s.exe else s.note) for s in find_suites(cfg)]
+        message_box('Cartella base: %s\n\n%s' % (cfg.base_folder, '\n'.join(rows) or 'nessuna cartella di una lettera'))
+        return 0
+    launched, lines, errors = run(cfg, DosDevices() if cfg.use_subst else None)
+    if errors or launched == 0 or cfg.show_summary or args.summary:
+        message_box('\n'.join(lines), error=errors or launched == 0)
+    return 0 if launched and not errors else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
