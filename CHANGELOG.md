@@ -9,3 +9,5 @@
 - Unità virtuali facoltative (`UseSubst`, `--subst` / `--no-subst`), `--list`,
   `--summary`, `--remove`.
 - Exe unico con icona `blu_S`; tutte le icone sono in `alternative-icons\`.
+- Release GitHub con il workflow `Release` (lancio manuale): compila, esegue i
+  test e allega `py-MultiPack_<versione>.zip` (exe, INI, ReadMe, sorgenti).

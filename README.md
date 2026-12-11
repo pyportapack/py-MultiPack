@@ -112,6 +112,10 @@ build.bat verde_O          con alternative-icons\verde_O.ico
 (`python -m unittest discover -s tests`) e compila con PyInstaller un unico exe
 che contiene solo bytecode.
 
+La release GitHub si crea da Actions → Release → Run workflow: compila, esegue
+i test e allega `py-MultiPack_<versione>.zip` con exe, INI predefinito, ReadMe
+e sorgenti.
+
 ## Licenza
 
 GNU General Public License v3 o successiva (vedi `LICENSE`).
