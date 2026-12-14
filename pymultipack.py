@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ------------------------------------------------------------------------------
 #
-#        py-MultiPack 1.0.1 - Multi-instance launcher for py-PortaPack suites
+#        py-MultiPack 1.1 - Multi-instance launcher for py-PortaPack suites
 #
 # ------------------------------------------------------------------------------
 #
@@ -11,7 +11,8 @@
 #
 #  Riconosce sia la struttura py-PortaPack sia quella winPenPack:
 #    <lettera>\py-PortaPack\  +  menu py-PortaPack     (prioritaria)
-#    <lettera>\winPenPack\    +  winPenPackNet.exe
+#    <lettera>\winPenPack\    +  py-PortaPack.exe o winPenPackNet.exe
+#  Se ci sono entrambi i menu parte py-PortaPack.exe (MenuPriority nell'INI).
 #
 #  Nato come rifacimento in Python di uno script batch personale
 #  (winPenPack(s)_launcher_DS.cmd); non deriva da winPenPack.
@@ -35,15 +36,25 @@ import string
 import sys
 from dataclasses import dataclass, field
 
-PY_MULTIPACK_VERSION = '1.0.1'
+PY_MULTIPACK_VERSION = '1.1'
 APP_NAME = 'py-MultiPack'
 
-# Strutture riconosciute, in ordine di priorita': cartella dati della suite e
-# chiave dell'INI con gli exe del menu da cercare nella cartella della lettera.
+# Strutture riconosciute: cartella dati della suite e chiave dell'INI con gli
+# exe del menu da cercare nella cartella della lettera.
 STRUCTURES = (
     ('py-PortaPack', 'PyPortaPackExe'),
     ('winPenPack', 'WinPenPackExe'),
 )
+PY = 'py-PortaPack'
+WPP = 'winPenPack'
+
+# Coppie (cartella dati, menu) da provare, in ordine, secondo MenuPriority.
+# Il menu py-PortaPack funziona anche con la struttura winPenPack; il menu
+# winPenPack solo con la sua.
+CANDIDATES = {
+    PY: ((PY, PY), (WPP, PY), (WPP, WPP)),
+    WPP: ((WPP, WPP), (PY, PY), (WPP, PY)),
+}
 
 DEFAULT_INI = """\
 ; py-MultiPack - avvio di piu' suite py-PortaPack / winPenPack
@@ -74,6 +85,11 @@ ShowSummary=false
 ; Exe del menu da cercare in ogni cartella, in ordine (separati da ";").
 PyPortaPackExe=py-PortaPack.exe
 WinPenPackExe=winPenPackNet.exe
+
+; Facoltativa. Menu da preferire se in una cartella ci sono sia
+; py-PortaPack.exe sia winPenPackNet.exe: senza questa chiave parte
+; py-PortaPack.exe; togliere il ";" per preferire winPenPackNet.exe.
+;MenuPriority=winPenPack
 """
 
 TRUE_VALUES = ('1', 'true', 'yes', 'si', 'on')
@@ -91,6 +107,7 @@ class Config:
     use_subst: bool = False
     show_summary: bool = False
     exes: dict[str, list[str]] = field(default_factory=dict)
+    priority: str = PY
 
 
 def letters(value: str) -> list[str]:
@@ -118,14 +135,21 @@ def ini_path(prog_dir: str) -> str:
     return os.path.join(prog_dir, name + '.ini')
 
 
+def create_ini(path: str) -> tuple[bool, str]:
+    """Scrive l'INI con i valori predefiniti; uno gia' presente non si tocca."""
+    if os.path.exists(path):
+        return False, 'L\'INI esiste gia\', non l\'ho modificato:\n%s' % path
+    try:
+        with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
+            f.write(DEFAULT_INI)
+    except OSError as e:
+        return False, 'Impossibile creare l\'INI:\n%s\n%s' % (path, e)
+    return True, 'INI creato:\n%s' % path
+
+
 def load_config(path: str, prog_dir: str) -> Config:
-    """Legge l'INI; se manca lo crea con i valori predefiniti."""
-    if not os.path.isfile(path):
-        try:
-            with open(path, 'w', encoding='utf-8', newline='\r\n') as f:
-                f.write(DEFAULT_INI)
-        except OSError:
-            pass
+    """Legge l'INI, se c'e'; le chiavi mancanti (o tutto l'INI) prendono i
+    valori predefiniti. L'INI non viene creato: serve --create-ini."""
     cp = configparser.ConfigParser(interpolation=None)
     cp.optionxform = str
     cp.read_string(DEFAULT_INI)
@@ -142,7 +166,14 @@ def load_config(path: str, prog_dir: str) -> Config:
         use_subst=s.get('UseSubst', 'false').strip().lower() in TRUE_VALUES,
         show_summary=s.get('ShowSummary', 'false').strip().lower() in TRUE_VALUES,
         exes={d: exe_list(s.get(k, '')) for d, k in STRUCTURES},
+        priority=menu_priority(s.get('MenuPriority', '')),
     )
+
+
+def menu_priority(value: str) -> str:
+    """'winPenPack' (o 'wpp', 'winPenPackNet') -> winPenPack; altrimenti py-PortaPack."""
+    v = value.strip().lower()
+    return WPP if v in ('winpenpack', 'wpp', 'winpenpacknet', 'winpenpacknet.exe') else PY
 
 
 # ------------------------------------------------------------------------------
@@ -158,21 +189,25 @@ class Suite:
     note: str = ''
 
 
-def detect(folder: str, exes: dict[str, list[str]]) -> tuple[str | None, str | None, str]:
+def detect(folder: str, exes: dict[str, list[str]],
+           priority: str = PY) -> tuple[str | None, str | None, str]:
     """Struttura e exe del menu nella cartella di una lettera.
-    py-PortaPack ha la priorita' su winPenPack; una struttura senza il suo exe
-    lascia provare la successiva."""
-    found = []
-    for data_dir, _key in STRUCTURES:
-        if not os.path.isdir(os.path.join(folder, data_dir)):
+    Con priority py-PortaPack (predefinita) il menu py-PortaPack vince anche
+    nella struttura winPenPack, se c'e' anche winPenPackNet.exe; con
+    winPenPack vince winPenPackNet.exe. Se manca un menu si prova il successivo."""
+    found = [d for d, _k in STRUCTURES if os.path.isdir(os.path.join(folder, d))]
+    for data_dir, menu in CANDIDATES.get(priority, CANDIDATES[PY]):
+        if data_dir not in found:
             continue
-        found.append(data_dir)
-        for exe in exes.get(data_dir, []):
+        for exe in exes.get(menu, []):
             if os.path.isfile(os.path.join(folder, exe)):
                 return data_dir, exe, ''
     if found:
-        return None, None, 'struttura %s senza il suo menu (%s)' % (
-            ' e '.join(found), '; '.join(e for d in found for e in exes.get(d, [])))
+        wanted = []
+        for data_dir, menu in CANDIDATES.get(priority, CANDIDATES[PY]):
+            if data_dir in found:
+                wanted += [e for e in exes.get(menu, []) if e not in wanted]
+        return None, None, 'struttura %s senza il suo menu (%s)' % (' e '.join(found), '; '.join(wanted))
     return None, None, 'nessuna struttura py-PortaPack o winPenPack'
 
 
@@ -199,7 +234,7 @@ def find_suites(cfg: Config) -> list[Suite]:
             out.append(Suite(letter, os.path.join(cfg.base_folder, letter), note='cartella non trovata'))
             continue
         folder = os.path.join(cfg.base_folder, names[letter])
-        kind, exe, note = detect(folder, cfg.exes)
+        kind, exe, note = detect(folder, cfg.exes, cfg.priority)
         out.append(Suite(letter, folder, kind, exe, note))
     return out
 
@@ -328,6 +363,8 @@ def parse(argv):
     p.add_argument('--remove', action='store_true', help='toglie le unita\' virtuali della cartella base ed esce')
     p.add_argument('--list', action='store_true', help='mostra cosa verrebbe avviato, senza avviare')
     p.add_argument('--summary', action='store_true', help='mostra il riepilogo alla fine')
+    p.add_argument('--create-ini', action='store_true',
+                   help='crea l\'INI con i valori predefiniti accanto all\'exe ed esce')
     p.add_argument('--version', action='version', version='%s %s' % (APP_NAME, PY_MULTIPACK_VERSION))
     return p.parse_args(argv)
 
@@ -335,6 +372,10 @@ def parse(argv):
 def main(argv=None) -> int:
     args = parse(sys.argv[1:] if argv is None else argv)
     prog = program_dir()
+    if args.create_ini:
+        ok, text = create_ini(ini_path(prog))
+        message_box(text, error=not ok)
+        return 0 if ok else 1
     cfg = load_config(ini_path(prog), prog)
     if args.subst is not None:
         cfg.use_subst = args.subst

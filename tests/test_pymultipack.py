@@ -71,10 +71,11 @@ class TestConfig(Base):
         self.assertEqual(mp.letters('a B,d;O  b A:'), ['A', 'B', 'D', 'O'])
         self.assertEqual(mp.letters(''), [])
 
-    def test_default_ini_created(self):
+    def test_no_ini(self):
         ini = os.path.join(self.d, 'py-MultiPack.ini')
         c = mp.load_config(ini, self.d)
-        self.assertTrue(os.path.isfile(ini))
+        self.assertFalse(os.path.exists(ini))               # non viene creato
+        self.assertEqual(c.priority, 'py-PortaPack')
         self.assertEqual(c.base_folder, self.d)
         self.assertEqual(c.instances, [])
         self.assertFalse(c.use_subst)
@@ -92,6 +93,27 @@ class TestConfig(Base):
         self.assertTrue(c.use_subst)
         self.assertEqual(c.exes['py-PortaPack'], ['uno.exe', 'due.exe'])
         self.assertEqual(c.exes['winPenPack'], ['winPenPackNet.exe'])  # predefinito
+        self.assertEqual(c.priority, 'py-PortaPack')  # predefinito
+
+    def test_create_ini(self):
+        ini = os.path.join(self.d, 'py-MultiPack.ini')
+        ok, _ = mp.create_ini(ini)
+        self.assertTrue(ok)
+        with open(ini, encoding='utf-8') as f:
+            text = f.read()
+        self.assertIn(';MenuPriority=winPenPack', text)
+        self.assertEqual(mp.load_config(ini, self.d).priority, 'py-PortaPack')
+        with open(ini, 'w', encoding='utf-8') as f:
+            f.write('[MultiPack]\nUseSubst=true\n')
+        ok, _ = mp.create_ini(ini)                          # gia' presente: non si tocca
+        self.assertFalse(ok)
+        self.assertTrue(mp.load_config(ini, self.d).use_subst)
+
+    def test_menu_priority_ini(self):
+        ini = os.path.join(self.d, 'py-MultiPack.ini')
+        with open(ini, 'w', encoding='utf-8') as f:
+            f.write('[MultiPack]\nMenuPriority=winPenPack\n')
+        self.assertEqual(mp.load_config(ini, self.d).priority, 'winPenPack')
 
 
 class TestDetect(Base):
@@ -118,6 +140,26 @@ class TestDetect(Base):
         os.makedirs(os.path.join(self.d, 'A', 'py-PortaPack'))
         (s,) = mp.find_suites(self.cfg())
         self.assertEqual(s.kind, 'winPenPack')
+
+    def test_both_menus_in_winpenpack_structure(self):
+        self.wpp('A')
+        touch(os.path.join(self.d, 'A', 'py-PortaPack.exe'))
+        (s,) = mp.find_suites(self.cfg())
+        self.assertEqual((s.kind, s.exe), ('winPenPack', 'py-PortaPack.exe'))
+
+    def test_menu_priority_winpenpack(self):
+        self.wpp('A')
+        touch(os.path.join(self.d, 'A', 'py-PortaPack.exe'))
+        self.ppp('B')
+        (a, b) = mp.find_suites(self.cfg(priority='winPenPack'))
+        self.assertEqual((a.kind, a.exe), ('winPenPack', 'winPenPackNet.exe'))
+        self.assertEqual((b.kind, b.exe), ('py-PortaPack', 'py-PortaPack.exe'))
+
+    def test_menu_priority_values(self):
+        for v in ('winPenPack', 'WINPENPACK', ' wpp ', 'winPenPackNet.exe'):
+            self.assertEqual(mp.menu_priority(v), 'winPenPack')
+        for v in ('', 'py-PortaPack', 'altro'):
+            self.assertEqual(mp.menu_priority(v), 'py-PortaPack')
 
     def test_instances_and_exclude(self):
         for l in 'ABDOT':
