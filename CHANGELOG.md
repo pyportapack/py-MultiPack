@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1 (2026-12-14)
+
+- Se in una cartella ci sono sia `py-PortaPack.exe` sia `winPenPackNet.exe` parte
+  `py-PortaPack.exe`, anche con la struttura winPenPack (prima partiva
+  `winPenPackNet.exe`).
+- Nuova chiave facoltativa `MenuPriority` nell'INI: senza la chiave (o senza
+  INI) parte `py-PortaPack.exe`; con `MenuPriority=winPenPack` parte
+  `winPenPackNet.exe`. Nell'INI creato con `--create-ini` è commentata.
+- L'INI è facoltativo e non viene più creato al primo avvio: senza INI valgono
+  i valori predefiniti. Nuova opzione `--create-ini` per crearlo (non
+  sovrascrive un INI già presente).
+
 ## 1.0.1 (2026-12-11)
 
 - Icone, codice colori dei progetti: la chiavetta azzurra originale si chiama

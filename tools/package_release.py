@@ -9,7 +9,7 @@ Contenuto di py-MultiPack_<versione>.zip:
 
     py-MultiPack.exe        da copiare nella cartella che contiene le
                             sottocartelle di una lettera (es. C:\\X-Software)
-    py-MultiPack.ini        INI predefinito (lo stesso che l'exe crea da solo)
+    py-MultiPack.ini        INI predefinito (lo stesso di --create-ini)
     ReadMe\\                 README.md, README.en.md, CHANGELOG.md, LICENSE.txt
     _source\\                sorgenti, BAT di build, test e icone
 """

@@ -1,4 +1,4 @@
-# py-MultiPack 1.0.1
+# py-MultiPack 1.1
 
 <p align="center"><b>Programmi portatili per Windows 10/11 a 64 bit</b><br>
 <i>Portable programs for 64-bit Windows 10/11</i></p>
@@ -63,14 +63,21 @@ it looks, in this order, for:
 | Structure | Data folder | Menu started |
 |---|---|---|
 | py-PortaPack | `<letter>\py-PortaPack\` | `py-PortaPack.exe` |
-| winPenPack | `<letter>\winPenPack\` | `winPenPackNet.exe` |
+| winPenPack | `<letter>\winPenPack\` | `py-PortaPack.exe` if present, otherwise `winPenPackNet.exe` |
 
 A folder with both structures uses py-PortaPack; if its menu is missing it tries
 winPenPack. Folders without a structure are skipped.
 
+If a folder contains both `py-PortaPack.exe` and `winPenPackNet.exe`,
+`py-PortaPack.exe` is always started, even with the winPenPack structure. To
+prefer `winPenPackNet.exe`, set `MenuPriority=winPenPack` in the INI.
+
 ## Configuration
 
-On first start it creates `py-MultiPack.ini` next to the exe:
+The INI is optional: without `py-MultiPack.ini` next to the exe the defaults
+apply, and a missing key takes its default value. To create it with all the
+defaults and comments: `py-MultiPack.exe --create-ini` (an existing INI is left
+untouched).
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -81,6 +88,7 @@ On first start it creates `py-MultiPack.ini` next to the exe:
 | `ShowSummary` | `false` | summary at the end; errors and "nothing started" are always shown |
 | `PyPortaPackExe` | `py-PortaPack.exe` | py-PortaPack menu exe, alternatives separated by `;` |
 | `WinPenPackExe` | `winPenPackNet.exe` | winPenPack menu exe |
+| `MenuPriority` | absent | optional: without the key `py-PortaPack.exe` is started; `winPenPack` = prefer `winPenPackNet.exe` |
 
 Virtual drives stay active after it exits, as with `subst`. A letter that is
 already a real drive is left alone: that suite starts from its folder. Drives
@@ -93,6 +101,7 @@ vice versa (as with `subst`).
 |---|---|
 | `--subst` / `--no-subst` | force the mode, ignoring `UseSubst` |
 | `--list` | show what would be started, without starting it |
+| `--create-ini` | create `py-MultiPack.ini` with the defaults and exit (never overwrites) |
 | `--summary` | show the summary at the end |
 | `--remove` | remove the virtual drives pointing into the base folder and exit |
 | `--version` | version |

@@ -1,4 +1,4 @@
-# py-MultiPack 1.0.1
+# py-MultiPack 1.1
 
 <p align="center"><b>Programmi portatili per Windows 10/11 a 64 bit</b><br>
 <i>Portable programs for 64-bit Windows 10/11</i></p>
@@ -67,14 +67,21 @@ base. Dentro ognuna cerca, in quest'ordine:
 | Struttura | Cartella dati | Menu avviato |
 |---|---|---|
 | py-PortaPack | `<lettera>\py-PortaPack\` | `py-PortaPack.exe` |
-| winPenPack | `<lettera>\winPenPack\` | `winPenPackNet.exe` |
+| winPenPack | `<lettera>\winPenPack\` | `py-PortaPack.exe`, se c'è, altrimenti `winPenPackNet.exe` |
 
 Una cartella con entrambe le strutture usa py-PortaPack; se manca il suo menu
 prova winPenPack. Le cartelle senza struttura vengono saltate.
 
+Se nella cartella ci sono sia `py-PortaPack.exe` sia `winPenPackNet.exe` parte
+sempre `py-PortaPack.exe`, anche con la struttura winPenPack. Per preferire
+`winPenPackNet.exe` si mette `MenuPriority=winPenPack` nell'INI.
+
 ## Configurazione
 
-Al primo avvio crea `py-MultiPack.ini` accanto all'exe:
+L'INI è facoltativo: senza `py-MultiPack.ini` accanto all'exe valgono i valori
+predefiniti, e una chiave che manca prende il suo valore predefinito. Per crearlo
+con tutti i valori predefiniti e i commenti: `py-MultiPack.exe --create-ini` (un
+INI già presente non viene toccato).
 
 | Chiave | Predefinito | Significato |
 |---|---|---|
@@ -85,6 +92,7 @@ Al primo avvio crea `py-MultiPack.ini` accanto all'exe:
 | `ShowSummary` | `false` | riepilogo alla fine; errori e "nessuna suite avviata" si vedono sempre |
 | `PyPortaPackExe` | `py-PortaPack.exe` | exe del menu py-PortaPack, alternative separate da `;` |
 | `WinPenPackExe` | `winPenPackNet.exe` | exe del menu winPenPack |
+| `MenuPriority` | assente | facoltativa: senza la chiave parte `py-PortaPack.exe`; `winPenPack` = preferisce `winPenPackNet.exe` |
 
 Le unità virtuali restano attive anche dopo la chiusura, come con `subst`. Una
 lettera che è già un disco vero non viene toccata: quella suite parte dalla
@@ -97,6 +105,7 @@ vedono dai programmi normali, e viceversa (come `subst`).
 |---|---|
 | `--subst` / `--no-subst` | forza la modalità, ignorando `UseSubst` |
 | `--list` | mostra cosa verrebbe avviato, senza avviare |
+| `--create-ini` | crea `py-MultiPack.ini` con i valori predefiniti ed esce (non sovrascrive) |
 | `--summary` | mostra il riepilogo alla fine |
 | `--remove` | toglie le unità virtuali che puntano alla cartella base ed esce |
 | `--version` | versione |
