@@ -3,7 +3,7 @@ rem ---------------------------------------------------------------------------
 rem  py-MultiPack - compilazione in un unico .exe (bytecoded, PyInstaller)
 rem
 rem  Uso:
-rem    build.bat                      icona predefinita  icon\default.ico (blu_S)
+rem    build.bat                      icona predefinita  icon\default.ico (rosso_D)
 rem    build.bat NomeIcona            icona alternativa  alternative-icons\NomeIcona.ico
 rem    build.bat NomeIcona NomeExe    come sopra, ed exe chiamato NomeExe.exe
 rem    build.bat "" NomeExe           icona predefinita, exe chiamato NomeExe.exe

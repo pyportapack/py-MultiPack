@@ -115,7 +115,7 @@ vedono dai programmi normali, e viceversa (come `subst`).
 Serve Windows 10/11 e Python 3.14 a 64 bit:
 
 ```
-build.bat                  dist\py-MultiPack.exe con l'icona blu_S
+build.bat                  dist\py-MultiPack.exe con l'icona rosso_D
 build.bat verde_O          con alternative-icons\verde_O.ico
 ```
 

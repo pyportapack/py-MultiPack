@@ -111,7 +111,7 @@ vice versa (as with `subst`).
 Requires Windows 10/11 and 64-bit Python 3.14:
 
 ```
-build.bat                  dist\py-MultiPack.exe with the blu_S icon
+build.bat                  dist\py-MultiPack.exe with the rosso_D icon
 build.bat verde_O          with alternative-icons\verde_O.ico
 ```
 
