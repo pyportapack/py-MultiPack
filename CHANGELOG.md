@@ -1,9 +1,10 @@
 # Changelog
 
-## Prossima versione
+## 1.1.1 (2026-12-18)
 
 - Icona predefinita `rosso_D` (prima `blu_S`), il nuovo colore di py-MultiPack
   nel codice colori dei progetti; `blu_S` resta in `alternative-icons\`.
+- README: nella testata comune py-MultiPack ha `rosso_D` e Download `blu_S`.
 
 ## 1.1 (2026-12-14)
 
