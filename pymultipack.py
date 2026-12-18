@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ------------------------------------------------------------------------------
 #
-#        py-MultiPack 1.1 - Multi-instance launcher for py-PortaPack suites
+#        py-MultiPack 1.1.1 - Multi-instance launcher for py-PortaPack suites
 #
 # ------------------------------------------------------------------------------
 #
@@ -36,7 +36,7 @@ import string
 import sys
 from dataclasses import dataclass, field
 
-PY_MULTIPACK_VERSION = '1.1'
+PY_MULTIPACK_VERSION = '1.1.1'
 APP_NAME = 'py-MultiPack'
 
 # Strutture riconosciute: cartella dati della suite e chiave dell'INI con gli
