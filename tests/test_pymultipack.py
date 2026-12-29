@@ -20,7 +20,8 @@ def touch(path):
 class FakeDevices:
     """Unita' simulate: lettera -> destinazione come la restituisce QueryDosDevice."""
 
-    def __init__(self, devices=None):
+    def __init__(self, devices=None, remembered=()):
+        self.network = set(remembered)
         self.devices = {k: list(v) for k, v in (devices or {}).items()}
 
     def query(self, letter):
@@ -37,6 +38,9 @@ class FakeDevices:
             return False
         stack.pop()
         return True
+
+    def remembered(self):
+        return self.network
 
 
 class Base(unittest.TestCase):
@@ -236,6 +240,81 @@ class TestRun(Base):
         self.assertEqual(dev.devices['C'], ['\\Device\\HarddiskVolume3'])
 
 
+class TestFreeLetter(Base):
+    DISK = '\\Device\\HarddiskVolume3'
+
+    def go(self, dev, **kw):
+        self.started = []
+        n, lines, err = mp.run(self.cfg(use_subst=True, use_free_letter=True, **kw), dev, self.start)
+        return [cwd for _p, cwd in self.started], lines, err
+
+    def target(self, letter):
+        return ['\\??\\' + os.path.join(self.d, letter)]
+
+    def test_own_letter_when_free(self):
+        self.ppp('A')
+        self.assertEqual(self.go(FakeDevices())[0], ['A:\\'])
+
+    def test_busy_letters_go_back_from_z(self):
+        for x in 'CNP':
+            self.ppp(x)
+        dev = FakeDevices({'C': [self.DISK], 'N': [self.DISK], 'Y': [self.DISK]})
+        used, lines, err = self.go(dev)
+        self.assertEqual((used, err), (['Z:\\', 'X:\\', 'P:\\'], False))
+        self.assertEqual(dev.devices['C'], [self.DISK])
+        self.assertEqual(dev.devices['Z'], self.target('C'))
+        self.assertTrue(any('da Z:\\ (C: impegnata, collegata)' in x for x in lines), lines)
+
+    def test_second_run_reuses_the_letter(self):
+        self.ppp('C')
+        self.ppp('N')
+        dev = FakeDevices({'C': [self.DISK], 'N': [self.DISK]})
+        first = self.go(dev)[0]
+        before = {k: list(v) for k, v in dev.devices.items()}
+        self.assertEqual(self.go(dev)[0], first)
+        self.assertEqual({k: v for k, v in dev.devices.items()}, before)
+
+    def test_other_subst_is_left_alone(self):
+        self.ppp('B')
+        dev = FakeDevices({'B': ['\\??\\C:\\altrove\\B']})
+        self.assertEqual(self.go(dev)[0], ['Z:\\'])
+        self.assertEqual(dev.devices['B'], ['\\??\\C:\\altrove\\B'])
+
+    def test_skips_other_suites_and_remembered_drives(self):
+        self.ppp('C')
+        self.ppp('Z')
+        dev = FakeDevices({'C': [self.DISK]}, remembered={'Y'})
+        self.assertEqual(self.go(dev)[0], ['X:\\', 'Z:\\'])
+
+    def test_no_free_letter(self):
+        self.ppp('C')
+        dev = FakeDevices({x: [self.DISK] for x in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'})
+        used, lines, err = self.go(dev)
+        self.assertEqual((used, err), ([os.path.join(self.d, 'C')], True))
+        self.assertTrue(any('nessuna lettera libera' in x for x in lines), lines)
+
+    def test_ignored_without_subst(self):
+        self.ppp('C')
+        n, lines, err = mp.run(self.cfg(use_free_letter=True), None, self.start)
+        self.assertEqual((n, err, self.started[0][1]), (1, False, os.path.join(self.d, 'C')))
+
+    def test_remove(self):
+        self.ppp('C')
+        dev = FakeDevices({'C': [self.DISK]})
+        self.go(dev)
+        self.assertEqual(len(mp.unmap_drives(dev, self.cfg())), 1)
+        self.assertEqual((dev.devices['Z'], dev.devices['C']), ([], [self.DISK]))
+
+    def test_ini_and_command_line(self):
+        ini = os.path.join(self.d, 'py-MultiPack.ini')
+        self.assertFalse(mp.load_config(ini, self.d).use_free_letter)
+        with open(ini, 'w', encoding='utf-8') as f:
+            f.write('[MultiPack]\nUseFreeLetter=true\n')
+        self.assertTrue(mp.load_config(ini, self.d).use_free_letter)
+        self.assertEqual([mp.parse(a).free_letter for a in ([], ['--free-letter'], ['--no-free-letter'])],
+                         [None, True, False])
+
+
 class TestDosDevices(unittest.TestCase):
     def test_query_real(self):
         dev = mp.DosDevices()
@@ -243,6 +322,7 @@ class TestDosDevices(unittest.TestCase):
         self.assertTrue(dev.query(sysdrive))
         self.assertIsNone(mp.subst_target(dev.query(sysdrive)))
         self.assertEqual(mp.subst_target('\\??\\C:\\X'), 'C:\\X')
+        self.assertIsInstance(dev.remembered(), set)
 
 
 if __name__ == '__main__':

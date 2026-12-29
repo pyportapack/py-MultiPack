@@ -1,4 +1,4 @@
-# py-MultiPack 1.1.1
+# py-MultiPack 1.2
 
 <p align="center"><b>Programmi portatili per Windows 10/11 a 64 bit</b><br>
 <i>Portable programs for 64-bit Windows 10/11</i></p>
@@ -92,6 +92,7 @@ INI già presente non viene toccato).
 | `Instances` | vuoto | lettere da avviare, nell'ordine (`A B D O`); vuoto = tutte quelle trovate |
 | `Exclude` | vuoto | lettere da non avviare mai (`T`) |
 | `UseSubst` | `false` | `true` = unità virtuali (subst) |
+| `UseFreeLetter` | `false` | solo con le unità virtuali: `true` = se la lettera della cartella è impegnata usa la prima libera partendo da Z e andando indietro |
 | `ShowSummary` | `false` | riepilogo alla fine; errori e "nessuna suite avviata" si vedono sempre |
 | `PyPortaPackExe` | `py-PortaPack.exe` | exe del menu py-PortaPack, alternative separate da `;` |
 | `WinPenPackExe` | `winPenPackNet.exe` | exe del menu winPenPack |
@@ -99,7 +100,10 @@ INI già presente non viene toccato).
 
 Le unità virtuali restano attive anche dopo la chiusura, come con `subst`. Una
 lettera che è già un disco vero non viene toccata: quella suite parte dalla
-cartella. Le unità create da un programma avviato come amministratore non si
+cartella. Con `UseFreeLetter=true` prende invece la prima lettera libera da Z
+indietro (Z, Y, X, ...), anche quando la sua è un `subst` di un'altra cartella,
+che resta com'è; senza l'opzione quel `subst` viene sostituito. Agli avvii
+successivi si riusa la lettera già assegnata. Le unità create da un programma avviato come amministratore non si
 vedono dai programmi normali, e viceversa (come `subst`).
 
 ## Riga di comando
@@ -107,6 +111,7 @@ vedono dai programmi normali, e viceversa (come `subst`).
 | Opzione | Effetto |
 |---|---|
 | `--subst` / `--no-subst` | forza la modalità, ignorando `UseSubst` |
+| `--free-letter` / `--no-free-letter` | con le unità virtuali: usa o no la prima lettera libera, ignorando `UseFreeLetter` |
 | `--list` | mostra cosa verrebbe avviato, senza avviare |
 | `--create-ini` | crea `py-MultiPack.ini` con i valori predefiniti ed esce (non sovrascrive) |
 | `--summary` | mostra il riepilogo alla fine |
