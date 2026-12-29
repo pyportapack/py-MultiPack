@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2 (2026-12-29)
+
+- Nuova opzione `UseFreeLetter` (`--free-letter` / `--no-free-letter`), da usare
+  con le unità virtuali: se la lettera della cartella è impegnata da un disco,
+  da un'unità di rete o da un `subst` di un'altra cartella, la suite usa la prima
+  lettera libera partendo da Z e andando indietro. Predefinita spenta: senza
+  l'opzione non cambia niente.
+- README: rimando al sito in testa.
+
 ## 1.1.1 (2026-12-18)
 
 - Icona predefinita `rosso_D` (prima `blu_S`), il nuovo colore di py-MultiPack

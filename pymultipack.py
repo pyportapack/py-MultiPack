@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 # ------------------------------------------------------------------------------
 #
-#        py-MultiPack 1.1.1 - Multi-instance launcher for py-PortaPack suites
+#        py-MultiPack 1.2 - Multi-instance launcher for py-PortaPack suites
 #
 # ------------------------------------------------------------------------------
 #
@@ -34,9 +34,10 @@ import ctypes
 import os
 import string
 import sys
+import winreg
 from dataclasses import dataclass, field
 
-PY_MULTIPACK_VERSION = '1.1.1'
+PY_MULTIPACK_VERSION = '1.2'
 APP_NAME = 'py-MultiPack'
 
 # Strutture riconosciute: cartella dati della suite e chiave dell'INI con gli
@@ -78,6 +79,13 @@ Exclude=
 ; false: il menu parte direttamente dalla cartella.
 UseSubst=false
 
+; Vale solo con le unita' virtuali. true: se la lettera della cartella e' gia'
+; impegnata (un disco, un'unita' di rete o un subst di un'altra cartella) usa
+; la prima libera partendo da Z e andando indietro (Z, Y, X, ...).
+; false: un subst di un'altra cartella viene sostituito; se la lettera e' un
+; disco il menu parte dalla cartella.
+UseFreeLetter=false
+
 ; true: alla fine mostra il riepilogo. Gli errori, e il caso in cui non parte
 ; niente, vengono mostrati sempre.
 ShowSummary=false
@@ -105,6 +113,7 @@ class Config:
     instances: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
     use_subst: bool = False
+    use_free_letter: bool = False
     show_summary: bool = False
     exes: dict[str, list[str]] = field(default_factory=dict)
     priority: str = PY
@@ -164,6 +173,7 @@ def load_config(path: str, prog_dir: str) -> Config:
         instances=letters(s.get('Instances', '')),
         exclude=letters(s.get('Exclude', '')),
         use_subst=s.get('UseSubst', 'false').strip().lower() in TRUE_VALUES,
+        use_free_letter=s.get('UseFreeLetter', 'false').strip().lower() in TRUE_VALUES,
         show_summary=s.get('ShowSummary', 'false').strip().lower() in TRUE_VALUES,
         exes={d: exe_list(s.get(k, '')) for d, k in STRUCTURES},
         priority=menu_priority(s.get('MenuPriority', '')),
@@ -265,6 +275,16 @@ class DosDevices:
     def remove(self, letter: str) -> bool:
         return bool(self.k32.DefineDosDeviceW(DDD_REMOVE_DEFINITION, letter + ':', None))
 
+    def remembered(self) -> set[str]:
+        """Lettere delle unita' di rete memorizzate, anche se ora scollegate:
+        Windows le ricollega, quindi non sono davvero libere."""
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Network') as key:
+                names = [winreg.EnumKey(key, i) for i in range(winreg.QueryInfoKey(key)[0])]
+        except OSError:
+            return set()
+        return {n.upper() for n in names if len(n) == 1}
+
 
 def subst_target(device: str | None) -> str | None:
     """Cartella di un'unita' subst ('\\??\\C:\\X' -> 'C:\\X'), None se non e' subst."""
@@ -295,6 +315,37 @@ def map_drive(dev: DosDevices, letter: str, folder: str) -> tuple[bool, str]:
     return True, 'collegata'
 
 
+def free_letter(dev: DosDevices, reserved: set[str]) -> str | None:
+    """Prima lettera libera da Z ad A, escluse quelle in reserved."""
+    for letter in reversed(string.ascii_uppercase):
+        if letter not in reserved and dev.query(letter) is None:
+            return letter
+    return None
+
+
+def assign_drive(dev: DosDevices, letter: str, folder: str,
+                 reserved: set[str]) -> tuple[str | None, str]:
+    """Collega folder alla sua lettera o, se e' impegnata, alla prima libera
+    (UseFreeLetter). Un subst di un'altra cartella non viene toccato. Una
+    lettera gia' assegnata alla cartella in un avvio precedente si riusa.
+    Restituisce la lettera usata (None se nessuna) e il messaggio."""
+    current = dev.query(letter)
+    target = subst_target(current)
+    if current is None or (target and same_path(target, folder)):
+        ok, msg = map_drive(dev, letter, folder)
+        return (letter if ok else None), msg
+    busy = '%s: impegnata' % letter
+    for other in reversed(string.ascii_uppercase):
+        target = subst_target(dev.query(other))
+        if target and same_path(target, folder):
+            return other, '%s, gia\' collegata' % busy
+    other = free_letter(dev, reserved | dev.remembered())
+    if other is None:
+        return None, '%s e nessuna lettera libera' % busy
+    ok, msg = map_drive(dev, other, folder)
+    return (other if ok else None), '%s, %s' % (busy, msg)
+
+
 def unmap_drives(dev: DosDevices, cfg: Config) -> list[str]:
     """Toglie le unita' subst delle lettere che puntano dentro la cartella base."""
     out = []
@@ -322,15 +373,22 @@ def run(cfg: Config, dev: DosDevices | None = None, start=start_program) -> tupl
         return 0, ['Cartella base non trovata: %s' % cfg.base_folder], True
     lines.append('Cartella base: %s' % cfg.base_folder)
     lines.append('Modalita\': %s' % ('con unita\' virtuali (subst)' if cfg.use_subst else 'cartelle dirette'))
-    for s in find_suites(cfg):
+    suites = find_suites(cfg)
+    # Le lettere delle suite da avviare non si danno a un'altra cartella.
+    reserved = {s.letter for s in suites if s.exe}
+    for s in suites:
         if not s.exe:
             lines.append('[SALTATA] %s: %s' % (s.letter, s.note))
             continue
         folder, how = s.folder, ''
         if cfg.use_subst:
-            ok, msg = map_drive(dev, s.letter, s.folder)
-            if ok:
-                folder, how = s.letter + ':\\', ' da %s:\\ (%s)' % (s.letter, msg)
+            if cfg.use_free_letter:
+                drive, msg = assign_drive(dev, s.letter, s.folder, reserved)
+            else:
+                ok, msg = map_drive(dev, s.letter, s.folder)
+                drive = s.letter if ok else None
+            if drive:
+                folder, how = drive + ':\\', ' da %s:\\ (%s)' % (drive, msg)
             else:
                 errors = True
                 how = ' dalla cartella (%s)' % msg
@@ -360,6 +418,11 @@ def parse(argv):
     m = p.add_mutually_exclusive_group()
     m.add_argument('--subst', dest='subst', action='store_true', default=None, help='usa le unita\' virtuali')
     m.add_argument('--no-subst', dest='subst', action='store_false', help='parte dalle cartelle')
+    m = p.add_mutually_exclusive_group()
+    m.add_argument('--free-letter', dest='free_letter', action='store_true', default=None,
+                   help='con le unita\' virtuali: se la lettera e\' impegnata usa la prima libera da Z indietro')
+    m.add_argument('--no-free-letter', dest='free_letter', action='store_false',
+                   help='usa solo la lettera della cartella')
     p.add_argument('--remove', action='store_true', help='toglie le unita\' virtuali della cartella base ed esce')
     p.add_argument('--list', action='store_true', help='mostra cosa verrebbe avviato, senza avviare')
     p.add_argument('--summary', action='store_true', help='mostra il riepilogo alla fine')
@@ -379,6 +442,8 @@ def main(argv=None) -> int:
     cfg = load_config(ini_path(prog), prog)
     if args.subst is not None:
         cfg.use_subst = args.subst
+    if args.free_letter is not None:
+        cfg.use_free_letter = args.free_letter
     if args.remove:
         removed = unmap_drives(DosDevices(), cfg)
         message_box('\n'.join(removed) if removed else 'Nessuna unita\' virtuale da togliere.')

@@ -1,4 +1,4 @@
-# py-MultiPack 1.1.1
+# py-MultiPack 1.2
 
 <p align="center"><b>Programmi portatili per Windows 10/11 a 64 bit</b><br>
 <i>Portable programs for 64-bit Windows 10/11</i></p>
@@ -88,6 +88,7 @@ untouched).
 | `Instances` | empty | letters to start, in order (`A B D O`); empty = all found |
 | `Exclude` | empty | letters never to start (`T`) |
 | `UseSubst` | `false` | `true` = virtual drives (subst) |
+| `UseFreeLetter` | `false` | virtual drives only: `true` = if the folder's letter is taken, use the first free one from Z backwards |
 | `ShowSummary` | `false` | summary at the end; errors and "nothing started" are always shown |
 | `PyPortaPackExe` | `py-PortaPack.exe` | py-PortaPack menu exe, alternatives separated by `;` |
 | `WinPenPackExe` | `winPenPackNet.exe` | winPenPack menu exe |
@@ -98,11 +99,17 @@ already a real drive is left alone: that suite starts from its folder. Drives
 created by a program run as administrator are not seen by normal programs, and
 vice versa (as with `subst`).
 
+With `UseFreeLetter=true` a suite whose letter is taken gets the first free
+letter from Z backwards (Z, Y, X, ...) instead, even when its own letter is a
+`subst` of another folder, which is left alone; without the option that `subst`
+is replaced. Later runs reuse the letter already assigned.
+
 ## Command line
 
 | Option | Effect |
 |---|---|
 | `--subst` / `--no-subst` | force the mode, ignoring `UseSubst` |
+| `--free-letter` / `--no-free-letter` | with virtual drives: use the first free letter or not, ignoring `UseFreeLetter` |
 | `--list` | show what would be started, without starting it |
 | `--create-ini` | create `py-MultiPack.ini` with the defaults and exit (never overwrites) |
 | `--summary` | show the summary at the end |
